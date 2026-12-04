@@ -9,7 +9,7 @@
     if(!clientPromise)clientPromise=import('https://esm.sh/@supabase/supabase-js@2.57.0?bundle').then(({createClient})=>createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}));
     return clientPromise;
   }
-  function eventId(){return document.getElementById('eventSelect')?.value||null}
+  function eventId(){return document.getElementById('eventSelect')?.value||'c6c825a2-6e3d-4bea-bc2f-25146fda1864'}
   function ensureButton(){
     if(document.getElementById('wayfCashSettlementButton'))return;
     const b=document.createElement('button');b.id='wayfCashSettlementButton';b.type='button';b.textContent='Kellner-Abrechnung';
