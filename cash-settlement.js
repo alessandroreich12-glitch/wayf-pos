@@ -1,13 +1,13 @@
 (()=>{
   const SUPABASE_URL='https://hvdvmrzpefvgqjbvudtr.supabase.co';
   const SUPABASE_KEY='sb_publishable_54gS0b18YHnyUXh7RKiJbw_jRC_sKtz';
-  let client;
+  let clientPromise;
   let busy=false;
   const money=n=>new Intl.NumberFormat('de-AT',{style:'currency',currency:'EUR'}).format(Number(n||0));
   const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
   function getClient(){
-    if(!client){if(!window.supabase?.createClient)throw new Error('WAYF POS Verbindung konnte nicht initialisiert werden.');client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}})}
-    return client;
+    if(!clientPromise)clientPromise=import('https://esm.sh/@supabase/supabase-js@2.57.0?bundle').then(({createClient})=>createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}}));
+    return clientPromise;
   }
   function eventId(){return document.getElementById('eventSelect')?.value||null}
   function ensureButton(){
