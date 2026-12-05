@@ -12,6 +12,7 @@ let lastSummaryKey = '';
 let summaryRows = [];
 const autosaveTimers = new Map();
 const autosaveBusy = new Set();
+const autosavePending = new Map();
 
 function el(id) { return document.getElementById(id); }
 function currentEventId() { return el('eventSelect')?.value || null; }
@@ -191,7 +192,10 @@ async function saveOneCount(input) {
   if (!eventId || !input.dataset.stock) return;
 
   const key = [eventId, currentStage(), currentRound(), input.dataset.stock].join(':');
-  if (autosaveBusy.has(key)) return;
+  if (autosaveBusy.has(key)) {
+    autosavePending.set(key, input);
+    return;
+  }
   autosaveBusy.add(key);
   const card = input.closest('.count-card');
   let line = card?.querySelector('[data-wayf-round-summary]');
@@ -208,12 +212,6 @@ async function saveOneCount(input) {
     if (sessionError) throw sessionError;
     const userId = sessionData?.session?.user?.id;
     if (!userId) throw new Error('Bitte neu anmelden.');
-
-    const match = sb.from('wayf_inventory_counts')
-      .eq('event_id', eventId)
-      .eq('inventory_item_id', input.dataset.stock)
-      .eq('count_stage', currentStage())
-      .eq('count_round', currentRound());
 
     if (!raw) {
       const { error } = await sb.from('wayf_inventory_counts')
@@ -245,6 +243,11 @@ async function saveOneCount(input) {
     if (line) { line.textContent = 'Nicht gespeichert: ' + error.message; line.style.color = '#ff9292'; }
   } finally {
     autosaveBusy.delete(key);
+    const pendingInput = autosavePending.get(key);
+    if (pendingInput) {
+      autosavePending.delete(key);
+      queueCountAutosave(pendingInput, true);
+    }
   }
 }
 
