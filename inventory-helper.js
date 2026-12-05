@@ -187,10 +187,8 @@ function renderCountSummary() {
 
 async function saveOneCount(input) {
   const eventId = currentEventId();
-  const raw = String(input.value || '').trim().replace(',', '.');
-  if (!eventId || !raw) return;
-  const quantity = Number(raw);
-  if (!Number.isFinite(quantity) || quantity < 0) return;
+  const raw = String(input.value ?? '').trim().replace(',', '.');
+  if (!eventId || !input.dataset.stock) return;
 
   const key = [eventId, currentStage(), currentRound(), input.dataset.stock].join(':');
   if (autosaveBusy.has(key)) return;
@@ -203,23 +201,39 @@ async function saveOneCount(input) {
     line.style.cssText = 'margin-top:6px;font-size:12px;line-height:1.4;color:#aeb3bd';
     input.insertAdjacentElement('afterend', line);
   }
-  if (line) { line.textContent = 'Wird automatisch gespeichert …'; line.style.color = '#f0c77a'; }
+  if (line) { line.textContent = raw ? 'Wird automatisch gespeichert …' : 'Eintrag wird gelöscht …'; line.style.color = '#f0c77a'; }
 
   try {
     const { data: sessionData, error: sessionError } = await sb.auth.getSession();
     if (sessionError) throw sessionError;
     const userId = sessionData?.session?.user?.id;
     if (!userId) throw new Error('Bitte neu anmelden.');
-    const { error } = await sb.from('wayf_inventory_counts').upsert({
-      event_id: eventId,
-      inventory_item_id: input.dataset.stock,
-      count_stage: currentStage(),
-      count_round: currentRound(),
-      quantity,
-      counted_by: userId
-    }, { onConflict: 'event_id,inventory_item_id,count_stage,count_round' });
-    if (error) throw error;
-    if (line) { line.textContent = 'Automatisch gespeichert'; line.style.color = '#8fd3a8'; }
+
+    const match = sb.from('wayf_inventory_counts')
+      .eq('event_id', eventId)
+      .eq('inventory_item_id', input.dataset.stock)
+      .eq('count_stage', currentStage())
+      .eq('count_round', currentRound());
+
+    if (!raw) {
+      const { error } = await match.delete();
+      if (error) throw error;
+      if (line) { line.textContent = 'Eintrag gelöscht'; line.style.color = '#8fd3a8'; }
+    } else {
+      const quantity = Number(raw);
+      if (!Number.isFinite(quantity) || quantity < 0) throw new Error('Bitte eine gültige Menge ab 0 eingeben.');
+      const { error } = await sb.from('wayf_inventory_counts').upsert({
+        event_id: eventId,
+        inventory_item_id: input.dataset.stock,
+        count_stage: currentStage(),
+        count_round: currentRound(),
+        quantity,
+        counted_by: userId
+      }, { onConflict: 'event_id,inventory_item_id,count_stage,count_round' });
+      if (error) throw error;
+      if (line) { line.textContent = 'Automatisch gespeichert'; line.style.color = '#8fd3a8'; }
+    }
+
     lastSummaryKey = '';
     await loadCountSummary(true);
   } catch (error) {
