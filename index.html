@@ -136,7 +136,7 @@ const decompressed = new Response(new Blob([binary]).stream().pipeThrough(new De
 const source = await decompressed.text();
 const moduleUrl = URL.createObjectURL(new Blob([source], {type:'text/javascript'}));
 await import(moduleUrl);
-</script><!-- WAYF-RESPONSIVE-TABLE-LABELS -->
+</script><script type="module" src="/inventory-helper.js"></script><!-- WAYF-RESPONSIVE-TABLE-LABELS -->
 <script>
 (()=>{
  function labelTables(){
