@@ -147,7 +147,7 @@ function renderCountSummary() {
     const input = card.querySelector('.countval');
     if (!input) return;
     const row = map.get(input.dataset.stock);
-    if ((!input.value || !input.value.trim()) && row) {
+    if ((!input.value || !input.value.trim()) && !input.dataset.wayfEdited && row) {
       const savedValue = currentRound() === 2 ? row.round2 : row.round1;
       if (savedValue != null) input.value = String(savedValue).replace('.', ',');
     }
@@ -239,6 +239,7 @@ async function saveOneCount(input) {
 
     lastSummaryKey = '';
     await loadCountSummary(true);
+    input.dataset.wayfEdited = '';
   } catch (error) {
     if (line) { line.textContent = 'Nicht gespeichert: ' + error.message; line.style.color = '#ff9292'; }
   } finally {
@@ -359,7 +360,10 @@ async function finalizeCounts() {
 
 document.addEventListener('input', event => {
   const input = event.target?.closest?.('#content .countval');
-  if (input) queueCountAutosave(input, false);
+  if (input) {
+    input.dataset.wayfEdited = '1';
+    queueCountAutosave(input, false);
+  }
 }, true);
 document.addEventListener('change', event => {
   const input = event.target?.closest?.('#content .countval');
