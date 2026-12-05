@@ -216,7 +216,12 @@ async function saveOneCount(input) {
       .eq('count_round', currentRound());
 
     if (!raw) {
-      const { error } = await match.delete();
+      const { error } = await sb.from('wayf_inventory_counts')
+        .delete()
+        .eq('event_id', eventId)
+        .eq('inventory_item_id', input.dataset.stock)
+        .eq('count_stage', currentStage())
+        .eq('count_round', currentRound());
       if (error) throw error;
       if (line) { line.textContent = 'Eintrag gelöscht'; line.style.color = '#8fd3a8'; }
     } else {
