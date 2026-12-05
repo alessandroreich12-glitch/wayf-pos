@@ -10,6 +10,8 @@ let busy = false;
 let summaryBusy = false;
 let lastSummaryKey = '';
 let summaryRows = [];
+const autosaveTimers = new Map();
+const autosaveBusy = new Set();
 
 function el(id) { return document.getElementById(id); }
 function currentEventId() { return el('eventSelect')?.value || null; }
@@ -144,6 +146,10 @@ function renderCountSummary() {
     const input = card.querySelector('.countval');
     if (!input) return;
     const row = map.get(input.dataset.stock);
+    if ((!input.value || !input.value.trim()) && row) {
+      const savedValue = currentRound() === 2 ? row.round2 : row.round1;
+      if (savedValue != null) input.value = String(savedValue).replace('.', ',');
+    }
     let line = card.querySelector('[data-wayf-round-summary]');
     if (!line) {
       line = document.createElement('div');
@@ -176,6 +182,63 @@ function renderCountSummary() {
       oneOnly + ' Artikel mit nur einer Zählung · ' +
       differences + ' abweichende Werte.'
     : 'Noch keine Zählungen gespeichert. Eine vollständige Zählung reicht für den Abschluss.';
+}
+
+
+async function saveOneCount(input) {
+  const eventId = currentEventId();
+  const raw = String(input.value || '').trim().replace(',', '.');
+  if (!eventId || !raw) return;
+  const quantity = Number(raw);
+  if (!Number.isFinite(quantity) || quantity < 0) return;
+
+  const key = [eventId, currentStage(), currentRound(), input.dataset.stock].join(':');
+  if (autosaveBusy.has(key)) return;
+  autosaveBusy.add(key);
+  const card = input.closest('.count-card');
+  let line = card?.querySelector('[data-wayf-round-summary]');
+  if (!line && card) {
+    line = document.createElement('div');
+    line.dataset.wayfRoundSummary = '1';
+    line.style.cssText = 'margin-top:6px;font-size:12px;line-height:1.4;color:#aeb3bd';
+    input.insertAdjacentElement('afterend', line);
+  }
+  if (line) { line.textContent = 'Wird automatisch gespeichert …'; line.style.color = '#f0c77a'; }
+
+  try {
+    const { data: sessionData, error: sessionError } = await sb.auth.getSession();
+    if (sessionError) throw sessionError;
+    const userId = sessionData?.session?.user?.id;
+    if (!userId) throw new Error('Bitte neu anmelden.');
+    const { error } = await sb.from('wayf_inventory_counts').upsert({
+      event_id: eventId,
+      inventory_item_id: input.dataset.stock,
+      count_stage: currentStage(),
+      count_round: currentRound(),
+      quantity,
+      counted_by: userId
+    }, { onConflict: 'event_id,inventory_item_id,count_stage,count_round' });
+    if (error) throw error;
+    if (line) { line.textContent = 'Automatisch gespeichert'; line.style.color = '#8fd3a8'; }
+    lastSummaryKey = '';
+    await loadCountSummary(true);
+  } catch (error) {
+    if (line) { line.textContent = 'Nicht gespeichert: ' + error.message; line.style.color = '#ff9292'; }
+  } finally {
+    autosaveBusy.delete(key);
+  }
+}
+
+function queueCountAutosave(input, immediate = false) {
+  if (!input?.dataset?.stock) return;
+  const key = [currentEventId(), currentStage(), currentRound(), input.dataset.stock].join(':');
+  const old = autosaveTimers.get(key);
+  if (old) clearTimeout(old);
+  const timer = setTimeout(() => {
+    autosaveTimers.delete(key);
+    saveOneCount(input);
+  }, immediate ? 0 : 650);
+  autosaveTimers.set(key, timer);
 }
 
 async function saveCounts() {
@@ -271,6 +334,15 @@ async function finalizeCounts() {
     if (button) button.disabled = false;
   }
 }
+
+document.addEventListener('input', event => {
+  const input = event.target?.closest?.('#content .countval');
+  if (input) queueCountAutosave(input, false);
+}, true);
+document.addEventListener('change', event => {
+  const input = event.target?.closest?.('#content .countval');
+  if (input) queueCountAutosave(input, true);
+}, true);
 
 document.addEventListener('click', event => {
   const target = event.target?.closest?.('#saveCounts,#finalizeCounts');
