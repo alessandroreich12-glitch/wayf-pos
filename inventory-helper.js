@@ -175,8 +175,8 @@ async function loadCountSummary(force) {
     });
     if (error) throw error;
     summaryRows = Array.isArray(data) ? data : [];
-    const { data: finalizations, error: finalError } = await sb.from('wayf_inventory_finalizations').select('count_stage').eq('event_id', eventId);
-    if (!finalError) finalizedStages = new Set((finalizations || []).map(x => x.count_stage));
+    const { data: finalizations, error: finalError } = await sb.rpc('wayf_get_finalized_inventory_stages', { p_event_id: eventId });
+    if (!finalError) finalizedStages = new Set(Array.isArray(finalizations) ? finalizations : []);
     const editButton = el('wayfEditFinalizedCounts');
     if (editButton) editButton.style.display = finalizedStages.has(stage) ? 'block' : 'none';
     lastSummaryKey = key;
