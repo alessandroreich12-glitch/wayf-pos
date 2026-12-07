@@ -10,6 +10,7 @@ let busy = false;
 let summaryBusy = false;
 let lastSummaryKey = '';
 let summaryRows = [];
+let finalizedStages = new Set();
 const autosaveTimers = new Map();
 const autosaveBusy = new Set();
 const autosavePending = new Map();
@@ -95,6 +96,53 @@ function ensureCountControls() {
     eventSelect.addEventListener('change', () => loadCountSummary(true));
   }
 
+  if (!panel.querySelector('#wayfEditFinalizedCounts')) {
+    const edit = document.createElement('button');
+    edit.id = 'wayfEditFinalizedCounts';
+    edit.type = 'button';
+    edit.textContent = 'Abgeschlossene Inventur bearbeiten';
+    edit.style.cssText = 'margin-top:12px;width:100%;padding:12px 14px;border:1px solid #a6d83a;border-radius:12px;background:transparent;color:#d4ff46;font-weight:700;display:none';
+    edit.addEventListener('click', async () => {
+      const stage = currentStage();
+      const round = currentRound();
+      const cards = [...panel.querySelectorAll('.count-card')];
+      const changed = cards.filter(card => {
+        const input = card.querySelector('.countval');
+        return input && input.value.trim() !== '';
+      });
+      const card = document.activeElement?.closest?.('.count-card');
+      const targetCard = card && card.querySelector('.countval') ? card : changed[0];
+      if (!targetCard) { toast('Bitte zuerst den Artikel auswählen, den du korrigieren möchtest.', true); return; }
+      const input = targetCard.querySelector('.countval');
+      const itemName = targetCard.querySelector('b')?.textContent?.trim() || targetCard.querySelector('strong')?.textContent?.trim() || 'Lagerartikel';
+      const quantityRaw = prompt('Neue Menge für ' + itemName + ' eingeben:', input.value);
+      if (quantityRaw === null) return;
+      const quantity = Number(quantityRaw.trim().replace(',', '.'));
+      if (!Number.isFinite(quantity) || quantity < 0) { toast('Bitte eine gültige Menge eingeben.', true); return; }
+      const reason = prompt('Grund der nachträglichen Korrektur:');
+      if (!reason || reason.trim().length < 3) { toast('Bitte einen Korrekturgrund eingeben.', true); return; }
+      try {
+        const { data, error } = await sb.rpc('wayf_edit_finalized_inventory_count', {
+          p_event_id: currentEventId(),
+          p_inventory_item_id: input.dataset.stock,
+          p_stage: stage,
+          p_round: round,
+          p_quantity: quantity,
+          p_reason: reason.trim()
+        });
+        if (error) throw error;
+        input.value = String(quantity).replace('.', ',');
+        input.dataset.wayfEdited = '';
+        lastSummaryKey = '';
+        await loadCountSummary(true);
+        toast('Inventur korrigiert. Bestandsänderung: ' + formatQuantity(data?.delta || 0) + '.');
+      } catch (error) {
+        toast(error.message || 'Korrektur fehlgeschlagen.', true);
+      }
+    });
+    const finalizeButton = panel.querySelector('#finalizeCounts');
+    (finalizeButton || panel).insertAdjacentElement(finalizeButton ? 'beforebegin' : 'beforeend', edit);
+  }
   renderCountSummary();
   loadCountSummary(false);
 }
@@ -123,6 +171,10 @@ async function loadCountSummary(force) {
     });
     if (error) throw error;
     summaryRows = Array.isArray(data) ? data : [];
+    const { data: finalizations, error: finalError } = await sb.from('wayf_inventory_finalizations').select('count_stage').eq('event_id', eventId);
+    if (!finalError) finalizedStages = new Set((finalizations || []).map(x => x.count_stage));
+    const editButton = el('wayfEditFinalizedCounts');
+    if (editButton) editButton.style.display = finalizedStages.has(stage) ? 'block' : 'none';
     lastSummaryKey = key;
     renderCountSummary();
     return summaryRows;
