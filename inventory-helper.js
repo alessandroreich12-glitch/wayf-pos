@@ -235,6 +235,12 @@ function renderCountSummary() {
     const input = card.querySelector('.countval');
     if (!input) return;
     const row = map.get(input.dataset.stock);
+    // A closing count must start empty when no closing count has been saved.
+    // The core UI can otherwise leave opening/current values in the input as defaults.
+    const hasSavedStageValue = row && (currentRound() === 2 ? row.round2 != null : row.round1 != null);
+    if (currentStage() === 'closing' && !hasSavedStageValue && !input.dataset.wayfEdited) {
+      input.value = '';
+    }
     if ((!input.value || !input.value.trim()) && !input.dataset.wayfEdited && row) {
       const savedValue = currentRound() === 2 ? row.round2 : row.round1;
       if (savedValue != null) input.value = String(savedValue).replace('.', ',');
