@@ -11,6 +11,8 @@ let summaryBusy = false;
 let lastSummaryKey = '';
 let summaryRows = [];
 let finalizedStages = new Set();
+let finalizedEditMode = false;
+let finalizedEditOriginals = new Map();
 const autosaveTimers = new Map();
 const autosaveBusy = new Set();
 const autosavePending = new Map();
@@ -103,45 +105,53 @@ function ensureCountControls() {
     edit.textContent = 'Abgeschlossene Inventur bearbeiten';
     edit.style.cssText = 'margin-top:12px;width:100%;padding:12px 14px;border:1px solid #a6d83a;border-radius:12px;background:transparent;color:#d4ff46;font-weight:700;display:none';
     edit.addEventListener('click', async () => {
-      const stage = currentStage();
-      const round = currentRound();
       const cards = [...panel.querySelectorAll('.count-card')].filter(card => card.querySelector('.countval')?.dataset.stock);
       if (!cards.length) { toast('Keine Lagerartikel gefunden.', true); return; }
-      const labels = cards.map((card, index) => {
-        const input = card.querySelector('.countval');
-        const title = card.querySelector('b,strong,h3,h4')?.textContent?.trim() || card.innerText.split('\\n')[0].trim();
-        return (index + 1) + '. ' + title + ' (' + (input.value || 'leer') + ')';
-      }).join('\\n');
-      const selected = prompt('Welchen Artikel möchtest du korrigieren? Bitte Nummer eingeben:\\n\\n' + labels);
-      if (selected === null) return;
-      const index = Number(selected) - 1;
-      if (!Number.isInteger(index) || index < 0 || index >= cards.length) { toast('Ungültige Artikelnummer.', true); return; }
-      const targetCard = cards[index];
-      const input = targetCard.querySelector('.countval');
-      const itemName = targetCard.querySelector('b,strong,h3,h4')?.textContent?.trim() || 'Lagerartikel';
-      const quantityRaw = prompt('Neue Menge für ' + itemName + ' eingeben:', input.value);
-      if (quantityRaw === null) return;
-      const quantity = Number(quantityRaw.trim().replace(',', '.'));
-      if (!Number.isFinite(quantity) || quantity < 0) { toast('Bitte eine gültige Menge eingeben.', true); return; }
-      const reason = prompt('Grund der nachträglichen Korrektur:');
-      if (!reason || reason.trim().length < 3) { toast('Bitte einen Korrekturgrund eingeben.', true); return; }
-      try {
-        const { data, error } = await sb.rpc('wayf_edit_finalized_inventory_count', {
-          p_event_id: currentEventId(),
-          p_inventory_item_id: input.dataset.stock,
-          p_stage: stage,
-          p_round: round,
-          p_quantity: quantity,
-          p_reason: reason.trim()
+      if (!finalizedEditMode) {
+        finalizedEditOriginals = new Map();
+        cards.forEach(card => {
+          const input = card.querySelector('.countval');
+          finalizedEditOriginals.set(input.dataset.stock, String(input.value ?? ''));
+          input.readOnly = false;
+          input.style.opacity = '1';
         });
-        if (error) throw error;
-        input.value = String(quantity).replace('.', ',');
-        input.dataset.wayfEdited = '';
+        finalizedEditMode = true;
+        edit.textContent = 'Korrekturen speichern';
+        toast('Bearbeitungsmodus aktiv. Mengen direkt in den Artikelfeldern ändern.');
+        return;
+      }
+      const changed = cards.map(card => ({card,input:card.querySelector('.countval')}))
+        .filter(({input}) => String(input.value ?? '') !== finalizedEditOriginals.get(input.dataset.stock));
+      if (!changed.length) {
+        finalizedEditMode = false;
+        applyFinalizedLock();
+        toast('Keine Änderungen vorgenommen.');
+        return;
+      }
+      const reason = prompt('Grund für die nachträgliche Inventurkorrektur:');
+      if (!reason || reason.trim().length < 3) { toast('Bitte einen Korrekturgrund eingeben.', true); return; }
+      const stage = currentStage();
+      const round = currentRound();
+      try {
+        let totalDelta = 0;
+        for (const {input} of changed) {
+          const quantity = Number(String(input.value).trim().replace(',', '.'));
+          if (!Number.isFinite(quantity) || quantity < 0) throw new Error('Ungültige Menge bei ' + (input.closest('.count-card')?.innerText.split('\\n')[0] || 'Artikel'));
+          const {data,error} = await sb.rpc('wayf_edit_finalized_inventory_count',{
+            p_event_id:currentEventId(),p_inventory_item_id:input.dataset.stock,
+            p_stage:stage,p_round:round,p_quantity:quantity,p_reason:reason.trim()
+          });
+          if(error) throw error;
+          totalDelta += Number(data?.delta || 0);
+        }
+        finalizedEditMode = false;
+        finalizedEditOriginals = new Map();
         lastSummaryKey = '';
         await loadCountSummary(true);
-        toast('Inventur korrigiert. Bestandsänderung: ' + formatQuantity(data?.delta || 0) + '.');
-      } catch (error) {
-        toast(error.message || 'Korrektur fehlgeschlagen.', true);
+        toast(changed.length + ' Artikel korrigiert. Bestandsänderung gesamt: ' + formatQuantity(totalDelta) + '.');
+      } catch(error) {
+        toast(error.message || 'Korrektur fehlgeschlagen.',true);
+        finalizedEditMode = true;
       }
     });
     const finalizeButton = panel.querySelector('#finalizeCounts');
@@ -193,7 +203,7 @@ async function loadCountSummary(force) {
 function applyFinalizedLock() {
   const panel = countPanel();
   if (!panel) return;
-  const locked = finalizedStages.has(currentStage());
+  const locked = finalizedStages.has(currentStage()) && !finalizedEditMode;
   panel.querySelectorAll('.countval').forEach(input => {
     input.readOnly = locked;
     input.setAttribute('aria-readonly', locked ? 'true' : 'false');
@@ -210,7 +220,7 @@ function applyFinalizedLock() {
     finalize.title = locked ? 'Diese Inventur ist bereits abgeschlossen.' : '';
   }
   const edit = el('wayfEditFinalizedCounts');
-  if (edit) edit.style.display = locked ? 'block' : 'none';
+  if (edit) { edit.style.display = finalizedStages.has(currentStage()) ? 'block' : 'none'; edit.textContent = finalizedEditMode ? 'Korrekturen speichern' : 'Abgeschlossene Inventur bearbeiten'; }
 }
 
 function renderCountSummary() {
@@ -265,7 +275,7 @@ function renderCountSummary() {
 
 
 async function saveOneCount(input) {
-  if (finalizedStages.has(currentStage())) { toast('Diese Inventur ist bereits abgeschlossen. Bitte „Abgeschlossene Inventur bearbeiten“ verwenden.', true); return; }
+  if (finalizedStages.has(currentStage())) { if (finalizedEditMode) return; toast('Diese Inventur ist bereits abgeschlossen. Bitte „Abgeschlossene Inventur bearbeiten“ verwenden.', true); return; }
   const eventId = currentEventId();
   const raw = String(input.value ?? '').trim().replace(',', '.');
   if (!eventId || !input.dataset.stock) return;
