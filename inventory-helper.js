@@ -177,8 +177,7 @@ async function loadCountSummary(force) {
     summaryRows = Array.isArray(data) ? data : [];
     const { data: finalizations, error: finalError } = await sb.rpc('wayf_get_finalized_inventory_stages', { p_event_id: eventId });
     if (!finalError) finalizedStages = new Set(Array.isArray(finalizations) ? finalizations : []);
-    const editButton = el('wayfEditFinalizedCounts');
-    if (editButton) editButton.style.display = finalizedStages.has(stage) ? 'block' : 'none';
+    applyFinalizedLock();
     lastSummaryKey = key;
     renderCountSummary();
     return summaryRows;
@@ -189,6 +188,29 @@ async function loadCountSummary(force) {
   } finally {
     summaryBusy = false;
   }
+}
+
+function applyFinalizedLock() {
+  const panel = countPanel();
+  if (!panel) return;
+  const locked = finalizedStages.has(currentStage());
+  panel.querySelectorAll('.countval').forEach(input => {
+    input.readOnly = locked;
+    input.setAttribute('aria-readonly', locked ? 'true' : 'false');
+    input.style.opacity = locked ? '0.72' : '';
+  });
+  const save = el('saveCounts');
+  const finalize = el('finalizeCounts');
+  if (save) {
+    save.disabled = locked;
+    save.title = locked ? 'Diese Inventur ist abgeschlossen. Bitte die Korrekturfunktion verwenden.' : '';
+  }
+  if (finalize) {
+    finalize.disabled = locked;
+    finalize.title = locked ? 'Diese Inventur ist bereits abgeschlossen.' : '';
+  }
+  const edit = el('wayfEditFinalizedCounts');
+  if (edit) edit.style.display = locked ? 'block' : 'none';
 }
 
 function renderCountSummary() {
@@ -243,6 +265,7 @@ function renderCountSummary() {
 
 
 async function saveOneCount(input) {
+  if (finalizedStages.has(currentStage())) { toast('Diese Inventur ist bereits abgeschlossen. Bitte „Abgeschlossene Inventur bearbeiten“ verwenden.', true); return; }
   const eventId = currentEventId();
   const raw = String(input.value ?? '').trim().replace(',', '.');
   if (!eventId || !input.dataset.stock) return;
@@ -321,6 +344,7 @@ function queueCountAutosave(input, immediate = false) {
 }
 
 async function saveCounts() {
+  if (finalizedStages.has(currentStage())) { toast('Diese Inventur ist bereits abgeschlossen. Bitte die Korrekturfunktion verwenden.', true); return; }
   if (busy) return;
   busy = true;
   const button = el('saveCounts');
@@ -374,6 +398,7 @@ async function saveCounts() {
 }
 
 async function finalizeCounts() {
+  if (finalizedStages.has(currentStage())) { toast('Diese Inventur ist bereits abgeschlossen.', true); return; }
   if (busy) return;
   busy = true;
   const button = el('finalizeCounts');
@@ -416,14 +441,14 @@ async function finalizeCounts() {
 
 document.addEventListener('input', event => {
   const input = event.target?.closest?.('#content .countval');
-  if (input) {
+  if (input && !finalizedStages.has(currentStage())) {
     input.dataset.wayfEdited = '1';
     queueCountAutosave(input, false);
   }
 }, true);
 document.addEventListener('change', event => {
   const input = event.target?.closest?.('#content .countval');
-  if (input) queueCountAutosave(input, true);
+  if (input && !finalizedStages.has(currentStage())) queueCountAutosave(input, true);
 }, true);
 
 document.addEventListener('click', event => {
