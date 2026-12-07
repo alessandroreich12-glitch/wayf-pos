@@ -105,16 +105,20 @@ function ensureCountControls() {
     edit.addEventListener('click', async () => {
       const stage = currentStage();
       const round = currentRound();
-      const cards = [...panel.querySelectorAll('.count-card')];
-      const changed = cards.filter(card => {
+      const cards = [...panel.querySelectorAll('.count-card')].filter(card => card.querySelector('.countval')?.dataset.stock);
+      if (!cards.length) { toast('Keine Lagerartikel gefunden.', true); return; }
+      const labels = cards.map((card, index) => {
         const input = card.querySelector('.countval');
-        return input && input.value.trim() !== '';
-      });
-      const card = document.activeElement?.closest?.('.count-card');
-      const targetCard = card && card.querySelector('.countval') ? card : changed[0];
-      if (!targetCard) { toast('Bitte zuerst den Artikel auswählen, den du korrigieren möchtest.', true); return; }
+        const title = card.querySelector('b,strong,h3,h4')?.textContent?.trim() || card.innerText.split('\\n')[0].trim();
+        return (index + 1) + '. ' + title + ' (' + (input.value || 'leer') + ')';
+      }).join('\\n');
+      const selected = prompt('Welchen Artikel möchtest du korrigieren? Bitte Nummer eingeben:\\n\\n' + labels);
+      if (selected === null) return;
+      const index = Number(selected) - 1;
+      if (!Number.isInteger(index) || index < 0 || index >= cards.length) { toast('Ungültige Artikelnummer.', true); return; }
+      const targetCard = cards[index];
       const input = targetCard.querySelector('.countval');
-      const itemName = targetCard.querySelector('b')?.textContent?.trim() || targetCard.querySelector('strong')?.textContent?.trim() || 'Lagerartikel';
+      const itemName = targetCard.querySelector('b,strong,h3,h4')?.textContent?.trim() || 'Lagerartikel';
       const quantityRaw = prompt('Neue Menge für ' + itemName + ' eingeben:', input.value);
       if (quantityRaw === null) return;
       const quantity = Number(quantityRaw.trim().replace(',', '.'));
